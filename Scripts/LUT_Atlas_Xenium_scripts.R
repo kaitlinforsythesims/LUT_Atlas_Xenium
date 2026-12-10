@@ -522,12 +522,240 @@ for (obj_name in names(lineage_objs)) {
 }
 
 
+#### SCRIPT_4 ####
+
+# Purpose: Annotate cells of individual lineage objects
+# Performed by Doug :)
+# Next: Format final object
 
 
+### General guided analysis performed per lineage ###
 
 
+# Remove cells/clusters of concern and repeat normalization, clustering, and QC
+epi.obj <- subset(epi.obj, subset = cellannotation == "junk", invert = TRUE)
+
+# Recluster at specific resolution
+luminal <- FindClusters(luminal, resolution = 7)
+
+# Find markers
+m<-FindAllMarkers(epi.obj,group.by = "RNA_snn_res.1.5",min.pct = 0.1,min.diff.pct = 0.1)
+
+# Plot
+DimPlot(epi.obj,group.by = "RNA_snn_res.1.5",label = TRUE)+NoLegend()
+FeaturePlot(epi.obj,features = "KLK3")
+
+# Select resolution and rename clusters
+Idents(epi.obj)<-"RNA_snn_res.1.5"
+
+epi.obj<-RenameIdents(epi.obj,"0"="Basal epithelia")
+epi.obj<-RenameIdents(epi.obj,"1"="Intermediate epithelia of prostatic urethra")
+epi.obj<-RenameIdents(epi.obj,"2"="CLSTN2+ luminal epithelia of prostate")
+epi.obj<-RenameIdents(epi.obj,"3"="Intermediate epithelia of prostatic urethra")
+epi.obj<-RenameIdents(epi.obj,"4"="NPY+ luminal epithelia of prostate")
+epi.obj<-RenameIdents(epi.obj,"5"="Basal epithelia")
+epi.obj<-RenameIdents(epi.obj,"6"="SLC5A1+ luminal epithelia of prostate")
+epi.obj<-RenameIdents(epi.obj,"7"="Basal epithelia")
+epi.obj<-RenameIdents(epi.obj,"8"="Intermediate epithelia of prostatic urethra")
+epi.obj<-RenameIdents(epi.obj,"9"="LCN2+ luminal epithelia of prostatic urethra")
+epi.obj<-RenameIdents(epi.obj,"10"="Intermediate epithelia of prostatic urethra")
+epi.obj<-RenameIdents(epi.obj,"11"="LCN2+ luminal epithelia 2 of prostatic urethra")
+epi.obj<-RenameIdents(epi.obj,"12"="Intermediate epithelia of prostatic urethra")
+epi.obj<-RenameIdents(epi.obj,"13"="SCGB3A1+ luminal epithelia of prostatic urethra")
+epi.obj<-RenameIdents(epi.obj,"14"="Basal epithelia")
+epi.obj<-RenameIdents(epi.obj,"15"="junk")
+epi.obj<-RenameIdents(epi.obj,"16"="LTF+ luminal epithelia of prostatic urethra")
+epi.obj<-RenameIdents(epi.obj,"17"="Basal epithelia of prostate")
+epi.obj<-RenameIdents(epi.obj,"18"="Intermediate epithelia of prostatic urethra")
+epi.obj<-RenameIdents(epi.obj,"19"="junk")
+epi.obj<-RenameIdents(epi.obj,"20"="Basal epithelia of prostate")
+epi.obj<-RenameIdents(epi.obj,"21"="junk")
+epi.obj<-RenameIdents(epi.obj,"22"="MUC5AC+ luminal epithelia of prostatic urethra")
+epi.obj<-RenameIdents(epi.obj,"23"="Intermediate epithelia of prostatic urethra")
+epi.obj<-RenameIdents(epi.obj,"24"="Proliferating epithelia")
+epi.obj<-RenameIdents(epi.obj,"25"="Proliferating epithelia")
+epi.obj<-RenameIdents(epi.obj,"26"="PTGS2+ luminal epithelia of prostate")
+epi.obj<-RenameIdents(epi.obj,"18"="Intermediate epithelia of prostatic urethra")
+epi.obj<-RenameIdents(epi.obj,"18"="Intermediate epithelia of prostatic urethra")
+
+epi.obj$cellannotation<-Idents(epi.obj)
+
+# Pre-process again
+epi.obj<-Preprocess_Harmony(epi.obj)
+
+# Save DEGs
+write.csv(m,"LUT_prostate_epi_DEGs.csv")
 
 
+# Repeat changes
+combined<-merge(epi.obj,c("xenium prostate epithelia","xenium prostate endothelia"))
+
+# Pre-process + batch correction
+combined<-Preprocess_Harmony(combined)
+
+
+# Export csv file for Xenium browser
+# Split lineages into objects
+
+slide_list <-SplitObject(h.obj, split.by = "slide_id")
+ 
+# Rename Cell.IDs in for each slide + export
+for (slide_name in names(slide_list)) {
+
+  obj <- slide_list[[slide_name]]
+
+  # Create cell_groups using original approach
+
+  cell_groups <- obj@meta.data %>%
+
+    tibble::rownames_to_column(var = "cell_id") %>%
+
+    dplyr::select(cell_id, group = cell_type)
+
+  # Remove slide prefix from cell_id
+
+  cell_groups$cell_id <- sub(pattern = paste0("^", slide_name, "_"), replacement = "", x = cell_groups$cell_id)
+
+  # Remove slide prefix from cell_id again
+
+  cell_groups$cell_id <- sub(pattern = paste0("^", slide_name, "_"), replacement = "", x = cell_groups$cell_id)
+
+  # Write per-slide CSV
+
+  write.csv(cell_groups, file = file.path(out_dir, paste0("20260409_comb_harmony_lineage_cell_type_annot_XE_label_", slide_name, ".csv")), row.names = FALSE)
+
+}
+
+# Save final lineage obj
+ saveRDS(epi.obj,"Xenium prostate epithelia annotated.rds")
+
+
+#### SCRIPT_5 ####
+
+# Purpose: Format final object
+# Next: Transcriptomic and spatial analysis of your choosing
+
+# Load new annotated objs
+# Create list of objs
+lineage_list <- list(epi.obj = epi.obj, str.obj = str.obj, leuko.obj = leuko.obj, endo.obj = endo.obj, prolif.obj = prolif.obj)
+
+# Merge lineage objects
+
+# Add Cell.ID column to metadata for each object
+for (obj_name in names(lineage_list)) {
+
+  obj <- lineage_list[[obj_name]]
+  obj@meta.data <- cbind(Cell.ID = rownames(obj@meta.data), obj@meta.data)
+  lineage_list[[obj_name]] <- obj
+}
+
+# Merge all lineage objects
+xen.merge <- merge(x = lineage_list[[1]], y = lineage_list[-1])
+
+# Check merged object
+ncol(xen.merge)
+table(xen.merge$lineage)
+head(xen.merge$Cell.ID)
+
+# Layers per slide
+Layers(xen.merge[["RNA"]])
+
+# Join layers
+xen.merge <- JoinLayers(xen.merge)
+Layers(xen.merge[["RNA"]])
+ 
+## Can't join images layers
+
+
+# Use BPCells to back new object
+# Use the combined layers to export a new count layer
+# Write counts to BPCells
+  counts_view <- GetAssayData(xen.merge, assay = "RNA", layer = "counts")
+write_matrix_dir(counts_view, dir = "/path/to/folder")
+
+# Load count layer
+# Create new BPCells-backed object
+xen.mat <- open_matrix_dir(dir = "/path/to/folder")
+
+# Create new Seurat obj
+xenium.obj <- CreateSeuratObject(counts = xen.mat, project = "comb_all")
+
+# Transfer metadata by matching cell names
+xenium.obj@meta.data <- xen.merge@meta.data[colnames(xenium.obj), , drop = FALSE]          # EDIT #
+
+# Sanity check 
+stopifnot(all(rownames(xenium.obj@meta.data) == colnames(xenium.obj)))
+
+
+# Overwrite images data in original object
+## Load from previous obj
+old.obj <- readRDS(file = "/project/urology/Strand_lab/shared/Kate_Forsythe/Projects/BPH/Experiments/Xenium/2025_Xenium_Wisc_TMA/2025_Xenium_Wisc_TMA_Renv/Data_modified/Comb_all/Data_cleanup/20260716_Xenium_comb_SPLIT_reformat_2/20260716_comb_all_obj_v6.rds")
+
+xenium.obj@images <- old.obj@images
+xenium.obj@images
+
+# Check for consistency of cell IDs
+head(Cells(xenium.obj))
+head(xenium.obj$Cell.ID)
+
+## Looks good
+
+# Save new RDS obj
+saveRDS(xenium.obj, "/project/urology/Strand_lab/shared/Kate_Forsythe/Projects/BPH/Experiments/Xenium/2025_Xenium_Wisc_TMA/2025_Xenium_Wisc_TMA_Renv/Data_modified/Comb_all/Data_cleanup/20261028_Xenium_comb_BPCells/20261028_Xenium_comb_BPCells_all_lineage_obj_1.rds")
+
+# Pre-process (+ harmony)
+xenium.obj <- preprocess_harmony(xenium.obj)
+
+# Remove cells from image/FOV layers that are not in xenium.obj
+
+# Get cell names from RNA assay
+cells_keep <- colnames(xenium.obj[["RNA"]])
+
+# Loop through all FOVs
+for (fov_name in Images(xenium.obj)) {
+
+  message("Processing: ", fov_name)
+
+  # Extract FOV
+  fov_obj <- xenium.obj[[fov_name]]
+
+  # Get cells in the FOV centroids
+  fov_cells <- Cells(fov_obj, boundary = "centroids")
+
+  # Identify cells shared with RNA assay
+  keep <- intersect(fov_cells, cells_keep)
+
+  # Report cell counts
+  message("Original FOV cells: ", length(fov_cells))
+  message("Cells retained: ", length(keep))
+  message("Cells removed: ", length(setdiff(fov_cells, keep)))
+
+  # Subset FOV to retained cells
+  if (length(keep) > 0) {
+    fov_obj <- subset(fov_obj, cells = keep)
+
+    # Replace original FOV
+    xenium.obj@images[[fov_name]] <- fov_obj
+  } else {
+    warning("No matching cells found in ", fov_name,
+            ". FOV left unchanged.")
+  }
+}
+
+# Check results
+for (fov_name in Images(xenium.obj)) {
+  fov_cells <- Cells(xenium.obj[[fov_name]], boundary = "centroids")
+
+  cat(fov_name, "- Remaining cells:", length(fov_cells), "- Cells not in RNA:", sum(!fov_cells %in% cells_keep), "\n")
+}
+
+# Pre-process (+ harmony)
+xenium.obj <- preprocess_harmony(xenium.obj)
+
+# Save new RDS obj
+saveRDS(xenium.obj, "/project/urology/Strand_lab/shared/Kate_Forsythe/Projects/BPH/Experiments/Xenium/2025_Xenium_Wisc_TMA/2025_Xenium_Wisc_TMA_Renv/Data_modified/Comb_all/Data_cleanup/20261028_Xenium_comb_BPCells/20261028_Xenium_comb_BPCells_all_lineage_obj_preprocess_1.rds")
+
+# Check final obj
 
 
 
